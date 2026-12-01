@@ -10,4 +10,10 @@ typedef struct{
     int y;
 } Player;
 
+// Initialize Mario's Position
+void init_player(Player *player, int x, int y);
+
+// Draw Mario on the screen
+void draw_player(Player player);
+
 #endif

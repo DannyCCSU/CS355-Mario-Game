@@ -1,17 +1,28 @@
 #include <ncurses.h>
+#include "player.h"
 
 // Author: Daniel Bifield
 int main() {
 
     // Initialize ncurses
     initscr();
+    noecho();
+    curs_set(0);
 
-    // Display welcome message
-    printw("Welcome to Mario!");
+    // Create Mario
+    Player mario;
 
-    // Wait for keyboard input
-    printw("\nPress any key to exit...");
+    // Set Mario's starting position
+    init_player(&mario, COLS / 4, LINES - 2);
+
+    // Draw Mario
+    clear();
+    draw_player(mario);
+
+    // Update screen
     refresh();
+
+    // Wait for input
     getch();
 
     // Restore the terminal
@@ -19,5 +30,3 @@ int main() {
 
     return 0;
 }
-
-// this is a test commit from Joshua 
