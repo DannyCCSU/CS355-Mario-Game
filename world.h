@@ -34,4 +34,54 @@ Things like the obstacles, a star power up, an in game timer, and the castle at 
 #define WORLD_COLOR_CASTLE 26
 #define WORLD_COLOR_FLAG 27
 
+// Author: Joshua Torres
+// background color for world objects. -1 = the terminal default
+#define WORLD_BACKGROUND -1
+
+//the different types of obstacles
+typedef enum {
+    OBSTACLE_ROCK, // block on the ground, 1-2 rows tall
+    OBSTACLE_SPIKE, // spikes on the ground, 1 row tall
+    OBSTACLE_PIT, // hole in the ground: if you stand over it then you're falling
+    OBSTACLE_BIRD // flies above a standing player, it only hits you if you jump into it
+} ObstacleType;
+
+//One obstacle, it covers columns x .. x+width-1 and rows topRow .. bottomRow (for the pit, the ground row itself).
+typedef struct {
+    bool isActive;
+    ObstacleType type;
+    int x;
+    int width;
+    int topRow;
+    int bottomRow;
+} Obstacle;
+
+// everything in the environment, one of these is created in main.c
+typedef struct {
+    //layout
+    int screenWidth; // column the world is drawn in
+    int groundRow; // screen row of the ground line
+
+    //progress
+    long distance; // columns scrolled so far
+    long elapsedMs; // play time (not counting pauses)
+    long castleDelayMs; // when the castle appears
+
+    // obstacles
+    Obstacle obstacles[WORLD_MAX_OBSTACLES];
+    int stepsUntilNextObstacle;
+    int obstaclesSmashed; // destroyed when under the star power
+
+    // star power up section
+    bool isStarVisible;
+    int starX;
+    int starRow;
+    long starPowerRemainingMs; // if ms > 0, then that means the player has star power 
+    int starsCollected;
+
+    // castle which is the goal
+    bool isCastleVisible;
+    int castleX; // leftmost column of the castle sprite
+} World;
+
 #endif //WORLD_H
