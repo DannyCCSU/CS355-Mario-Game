@@ -54,6 +54,32 @@ void world_init_colors(void)
     init_pair(WORLD_COLOR_FLAG, COLOR_GREEN, WORLD_BACKGROUND);
 }
 
+// author: joshua torres
+//This section will reset the world to the start-of-game state. No obstacles, no star, no castle, timers at zero.
+
+void world_init(World *world, int screenWidth, int groundRow, long castleDelayMs) {
+    world->screenWidth = screenWidth;
+    world->groundRow = groundRow;
+    world->distance = 0;
+    world->elapsedMs = 0;
+    world->castleDelayMs = castleDelayMs;
+
+    for (int index = 0; index < WORLD_MAX_OBSTACLES; index++) {
+        world->obstacles[index].isActive = false;
+    }
+    world->stepsUntilNextObstacle = 10;
+    world->obstaclesSmashed = 0;
+
+    world->isStarVisible = false;
+    world->starX = 0;
+    world->starRow = 0;
+    world->starPowerRemainingMs = 0;
+    world->starsCollected = 0;
+
+    world->isCastleVisible = false;
+    world->castleX = 0;
+}
+
 /*
 advances the real time timers: the total playtime, the star powerup countdown, and makes the castle appear once 
 enough time has passed. Call every frame with the milliseconds since the last call, only while the game is running
