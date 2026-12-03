@@ -193,17 +193,24 @@ void world_init_colors(void)
     }
 }
 
+// Author: Joshua Torres
+// the castle sits at a fixed spot in the level. its screen column = level position - how far we've scrolled
+static void update_castle_position(World *world) {
+    world->castleX = (int)(world->castleDistance - world->distance);
+    world->isCastleVisible = world->castleX < world->screenWidth;
+}
+
 // author: joshua torres
 //This section will reset the world to the start-of-game state. No obstacles, no star, no castle, timers at zero.
 
-void world_init(World *world, int screenWidth, int groundRow, int playerHeight, int playerJumpHeight, long castleDelayMs) {
+void world_init(World *world, int screenWidth, int groundRow, int playerHeight, int playerJumpHeight, long castleDistance) {
     world->screenWidth = screenWidth;
     world->groundRow = groundRow;
     world->playerHeight = playerHeight;
     world->playerJumpHeight = playerJumpHeight;
     world->distance = 0;
     world->elapsedMs = 0;
-    world->castleDelayMs = castleDelayMs;
+    world->castleDistance = castleDistance;
 
     for (int index = 0; index < WORLD_MAX_OBSTACLES; index++) {
         world->obstacles[index].isActive = false;
@@ -217,14 +224,18 @@ void world_init(World *world, int screenWidth, int groundRow, int playerHeight, 
     world->starPowerRemainingMs = 0;
     world->starsCollected = 0;
 
-    world->isCastleVisible = false;
-    world->castleX = 0;
+    world->birdSpawnTimerMs = WORLD_BIRD_MIN_MS + random_between(0, WORLD_BIRD_RANDOM_MS);
+    world->birdMoveTimerMs = 0;
+    world->starSpawnTimerMs = WORLD_STAR_MIN_MS + random_between(0, WORLD_STAR_RANDOM_MS);
+    world->starMoveTimerMs = 0;
+
+    update_castle_position(world);
 }
 
+
 /*
-advances the real time timers: the total playtime, the star powerup countdown, and makes the castle appear once 
-enough time has passed. Call every frame with the milliseconds since the last call, only while the game is running
-so pausing stops the timers.
+advances the real time timers: the total playtime and the star powerup countdown.
+(the castle is no longer on a timer, it sits at a fixed distance in the level) Call every frame with the milliseconds since the last call
 */
 void world_update_timers(World *world, long deltaMs) {
     world->elapsedMs += deltaMs;
@@ -236,10 +247,6 @@ void world_update_timers(World *world, long deltaMs) {
         }
     }
 
-    if (!world->isCastleVisible && world->elapsedMs >= world->castleDelayMs) {
-        world->isCastleVisible = true;
-        world->castleX = world->screenWidth + 4; //just off the right edge
-    }
 }
 
 // returns an unused obstacle slot, or NULL if every slot is in use at the time
@@ -259,35 +266,20 @@ static void place_on_ground(World *world, Obstacle *obstacle, int widthPx, int h
     obstacle->topRow = obstacle->bottomRow - heightPx + 1;
 }
 
-// Obstacle generation, should create a random obstacle right past the right edge of the screen so it'll scroll into view
+// Ground obstacle generation (rocks, spikes, pits; birds have their own function now), should create a random obstacle right past the right edge of the screen so it'll scroll into view
 static void spawn_obstacle(World *world) {
     Obstacle *obstacle = find_free_obstacle(world);
     if (obstacle == NULL) {
         return;
     }
 
-    int standingTop = world->groundRow - world->playerHeight; // top row of a player standing on the ground
     int roll = random_between(0, 99);
 
     obstacle->isActive = true;
     obstacle->x = world->screenWidth;
     obstacle->variant = 0;
 
-    if (roll >= 80) {
-        // birds fly just above the head of a standing player, so you only get hit if you jump
-        int bottomRow = standingTop - random_between(2, 4);
-        int topRow = bottomRow - BIRD_H + 1;
-        if (topRow >= WORLD_TOP_LIMIT) {
-            obstacle->type = OBSTACLE_BIRD;
-            obstacle->width = BIRD_W * WORLD_PIXEL_WIDTH;
-            obstacle->bottomRow = bottomRow;
-            obstacle->topRow = topRow;
-            return;
-        }
-        roll = 0; // terminal too short for a bird above the player: make a rock instead
-    }
-
-    if (roll < 35) {
+    if (roll < 45) {
         obstacle->type = OBSTACLE_ROCK;
         obstacle->variant = random_between(0, 1);
         if (obstacle->variant == 0) {
@@ -295,7 +287,7 @@ static void spawn_obstacle(World *world) {
         } else {
             place_on_ground(world, obstacle, ROCK_BIG_W, ROCK_BIG_H);
         }
-    } else if (roll < 60) {
+    } else if (roll < 75) {
         obstacle->type = OBSTACLE_SPIKE;
         place_on_ground(world, obstacle, SPIKE_W, SPIKE_H);
     } else {
@@ -306,9 +298,32 @@ static void spawn_obstacle(World *world) {
     }
 }
 
+// Author: Joshua Torres
+// bird generation: called on a timer, not by distance. birds fly just above the head of a
+// standing player, so you only get hit if you jump into one
+static void spawn_bird(World *world) {
+    int standingTop = world->groundRow - world->playerHeight;
+    int bottomRow = standingTop - random_between(2, 4);
+    int topRow = bottomRow - BIRD_H + 1;
+    if (topRow < WORLD_TOP_LIMIT) {
+        return; // terminal too short to fit a bird above the player
+    }
+    Obstacle *bird = find_free_obstacle(world);
+    if (bird == NULL) {
+        return;
+    }
+    bird->isActive = true;
+    bird->type = OBSTACLE_BIRD;
+    bird->variant = 0;
+    bird->x = world->screenWidth;
+    bird->width = BIRD_W * WORLD_PIXEL_WIDTH;
+    bird->bottomRow = bottomRow;
+    bird->topRow = topRow;
+}
+
 /*
 author: joshua torres
-random star generation: occasionally places a star off the right side, high enough
+random star generation: called when the star timer runs out. places a star off the right side, high enough
 that the player has to jump to grab it. There wont be a star while one is on screen,
 while the star is active, or once the castle shows.
 */
@@ -318,9 +333,6 @@ static void maybe_spawn_star(World *world) {
         return;
     }
 
-    if (random_between(1, WORLD_STAR_CHANCE) != 1) {
-        return;
-    }
 
     // the star's bottom row is above the standing player's head, but low enough to reach with a jump
     int standingTop = world->groundRow - world->playerHeight;
@@ -338,9 +350,9 @@ static void maybe_spawn_star(World *world) {
 
 /*
 author: joshus torres
-obstacle / star / castle movement: shifts every world object one column left 
+obstacle / star / castle movement: shifts every world object one column left
 (world moves past player at constant speed), removes objects that left the screen and spawns new ones.
-main.c calls this once per game step, at the speed chose at the beginning
+main.c calls this once for every column the player advances past the scroll point
 */
 void world_scroll(World *world) {
     for (int index = 0; index < WORLD_MAX_OBSTACLES; index++) {
@@ -361,21 +373,76 @@ void world_scroll(World *world) {
         }
     }
 
-    if (world->isCastleVisible) {
-        world->castleX--;
-    }
-
-    //stop making obstacles once the castle is coming: so a clear path to the end
-    if (!world->isCastleVisible) {
+    //stop making ground obstacles shortly before the castle: so a clear path to the end
+    bool isNearCastle = world->distance + world->screenWidth >= world->castleDistance - WORLD_MIN_GAP;
+    if (!isNearCastle) {
         world->stepsUntilNextObstacle--;
         if (world->stepsUntilNextObstacle <= 0) {
             spawn_obstacle(world);
             world->stepsUntilNextObstacle = WORLD_MIN_GAP + random_between(0, WORLD_RANDOM_GAP);
         }
     }
-    maybe_spawn_star(world);
 
     world->distance++;
+    update_castle_position(world);
+}
+
+// Author: Joshua Torres
+// moves every bird one column left and removes the ones that flew off the screen
+static void move_birds(World *world) {
+    for (int index = 0; index < WORLD_MAX_OBSTACLES; index++) {
+        Obstacle *obstacle = &world->obstacles[index];
+        if (!obstacle->isActive || obstacle->type != OBSTACLE_BIRD) {
+            continue;
+        }
+        obstacle->x--;
+        if (obstacle->x + obstacle->width < 0) {
+            obstacle->isActive = false;
+        }
+    }
+}
+
+/*
+author: joshua torres
+time based updates: spawns and moves birds and stars on their own timers, so they keep
+coming even while the player stands still. main.c calls this every frame with the ms since the last frame
+(only while the game is running, so pausing freezes them)
+*/
+void world_update_objects(World *world, long deltaMs) {
+    // birds: spawn on a random timer
+    world->birdSpawnTimerMs -= deltaMs;
+    if (world->birdSpawnTimerMs <= 0) {
+        if (!world->isCastleVisible) {
+            spawn_bird(world);
+        }
+        world->birdSpawnTimerMs = WORLD_BIRD_MIN_MS + random_between(0, WORLD_BIRD_RANDOM_MS);
+    }
+
+    // birds: fly left one column every WORLD_BIRD_MOVE_MS
+    world->birdMoveTimerMs += deltaMs;
+    while (world->birdMoveTimerMs >= WORLD_BIRD_MOVE_MS) {
+        world->birdMoveTimerMs -= WORLD_BIRD_MOVE_MS;
+        move_birds(world);
+    }
+
+    // star: spawn on a random timer (maybe_spawn_star skips it if one is already out)
+    world->starSpawnTimerMs -= deltaMs;
+    if (world->starSpawnTimerMs <= 0) {
+        maybe_spawn_star(world);
+        world->starSpawnTimerMs = WORLD_STAR_MIN_MS + random_between(0, WORLD_STAR_RANDOM_MS);
+    }
+
+    // star: drifts left one column every WORLD_STAR_MOVE_MS
+    world->starMoveTimerMs += deltaMs;
+    while (world->starMoveTimerMs >= WORLD_STAR_MOVE_MS) {
+        world->starMoveTimerMs -= WORLD_STAR_MOVE_MS;
+        if (world->isStarVisible) {
+            world->starX--;
+            if (world->starX + STAR_W * WORLD_PIXEL_WIDTH < 0) {
+                world->isStarVisible = false;
+            }
+        }
+    }
 }
 
 /*

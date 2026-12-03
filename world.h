@@ -17,10 +17,16 @@ Things like the obstacles, a star power up, an in game timer, and the castle at 
 #define WORLD_MAX_OBSTACLES 32 // this will be the max amount of obstacles on screen at once
 #define WORLD_MIN_GAP 90 // and this will be the min amount of columns between obstacles. there must be more the players jump length in the colums
 // world min gap has to be bigger than how many columns one player jump covers
+// birds and stars spawn on a timer and move by themselves, even while the player stands still
+#define WORLD_BIRD_MIN_MS 3000 // shortest wait between birds (milliseconds)
+#define WORLD_BIRD_RANDOM_MS 4000 // extra random wait added to that
+#define WORLD_BIRD_MOVE_MS 40 // a bird flies 1 column left every 40 ms
+#define WORLD_STAR_MIN_MS 8000 // shortest wait between stars
+#define WORLD_STAR_RANDOM_MS 8000 // extra random wait added to that
+#define WORLD_STAR_MOVE_MS 90 // a star drifts 1 column left every 90 ms
 #define WORLD_RANDOM_GAP 60 // xtra random columns
-#define WORLD_STAR_CHANCE 400 // 1 in n chance each scroll step to spawn a star
 #define WORLD_STAR_POWER_MS 6000 // how long the power up lasts in milliseconds.
-#define WORLD_CASTLE_DELAY_MS 45000 // the regular play time before the castle appears
+#define WORLD_CASTLE_DISTANCE 1500 //set castle distance
 #define WORLD_TOP_LIMIT 2 // nothing spawns above this row (rows 0-1 are for the HUD)
 
 // the castle sprite size and where its door is inside the sprite
@@ -67,7 +73,13 @@ typedef struct {
     //progress
     long distance; // columns scrolled so far
     long elapsedMs; // play time (not counting pauses)
-    long castleDelayMs; // when the castle appears
+    long castleDistance; // castles left edge
+
+    // timers for the objects that move by themselves
+    long birdSpawnTimerMs; // counts down to the next bird
+    long birdMoveTimerMs; // counts up to the next bird step
+    long starSpawnTimerMs; // counts down to the next star
+    long starMoveTimerMs; // counts up to the next star step
 
     // obstacles
     Obstacle obstacles[WORLD_MAX_OBSTACLES];
@@ -88,11 +100,12 @@ typedef struct {
 
 //setup
 void world_init_colors(void);
-void world_init(World *world, int screenWidth, int groundRow, int playerHeight, int playerJumpHeight, long castleDelayMs);
+void world_init(World *world, int screenWidth, int groundRow, int playerHeight, int playerJumpHeight, long castleDistance);
 
 //updating (call from the game loop)
 void world_update_timers(World *world, long deltaMs);
 void world_scroll(World *world);
+void world_update_objects(World *world, long deltaMs);
 
 //questions player.c / main.c can ask. The player is passed as a box:
 //columns playerLeft..playerRight and rows playerTop..playerBottom
