@@ -11,16 +11,139 @@ Castle generation as well, and drawing all of it with ncurses. Everything involv
 #include <stdlib.h>
 #include <string.h>
 
-/* Castle sprite: CASTLE_HEIGHT rows of CASTLE_WIDTH characters. */
-static const char *const CASTLE_SPRITE[CASTLE_HEIGHT] = {
-    "    |>     ",
-    "    |      ",
-    "[]_[]_[]_[]",
-    "|         |",
-    "|   ___   |",
-    "|  |   |  |",
-    "|__|   |__|"
+/* 
+Redid the sprites bc I messed up compared to Daniel's Mario sprite, should work now
+*/
+/*
+Each letter is one pixel and picks a color from WORLD_PALETTE below. 
+Sprites are written the same way as mario_sprite in player.c.
+*/
+
+#define ROCK_SMALL_W 4
+#define ROCK_SMALL_H 3
+static const char *const ROCK_SMALL_SPRITE[ROCK_SMALL_H] = {
+    ".rr.",
+    "rrrk",
+    "rkkk"
 };
+
+#define ROCK_BIG_W 6
+#define ROCK_BIG_H 5
+static const char *const ROCK_BIG_SPRITE[ROCK_BIG_H] = {
+    "..rr..",
+    ".rrrk.",
+    "rrrrkk",
+    "rrkrkk",
+    "rkkkkk"
+};
+
+#define SPIKE_W 9
+#define SPIKE_H 3
+static const char *const SPIKE_SPRITE[SPIKE_H] = {
+    ".x..x..x.",
+    ".s..s..s.",
+    "sssssssss"
+};
+
+#define BIRD_W 6
+#define BIRD_H 3
+static const char *const BIRD_WINGS_UP[BIRD_H] = {
+    ".b..b.",
+    "obbbb.",
+    "..bb.."
+};
+static const char *const BIRD_WINGS_DOWN[BIRD_H] = {
+    "......",
+    "obbbb.",
+    ".b..b."
+};
+
+#define STAR_W 7
+#define STAR_H 6
+static const char *const STAR_SPRITE[STAR_H] = {
+    "...y...",
+    "..yYy..",
+    "yyyYyyy",
+    ".yyYyy.",
+    "..yyy..",
+    ".yy.yy."
+};
+// second frame with the two yellows swapped, so the star twinkles
+static const char *const STAR_SPRITE_BLINK[STAR_H] = {
+    "...Y...",
+    "..YyY..",
+    "YYYyYYY",
+    ".YYyYY.",
+    "..YYY..",
+    ".YY.YY."
+};
+
+/* Castle sprite: CASTLE_HEIGHT rows of CASTLE_WIDTH pixels (tower with a flag, walls, windows, door). */
+static const char *const CASTLE_SPRITE[CASTLE_HEIGHT] = {
+    "........pff.....",
+    "........pfff....",
+    "........pff.....",
+    "........p.......",
+    ".....c.cc.c.....",
+    ".....cccccc.....",
+    ".....ccnncc.....",
+    ".....ccnncc.....",
+    ".....cCcccC.....",
+    "c.c.cccccccc.c.c",
+    "cccccccccccccccc",
+    "ccCcccccccccCccc",
+    "cnnccccccccccnnc",
+    "cccccccnnccccccc",
+    "ccCcccnnnncccCcc",
+    "ccccccnnnncccccc",
+    "ccccccnnnncccccc",
+    "cCccccnnnnccccCc",
+    "ccccccnnnncccccc"
+};
+
+#define CLOUD_W 8
+#define CLOUD_H 3
+static const char *const CLOUD_SPRITE[CLOUD_H] = {
+    "..www...",
+    ".wwwwww.",
+    "wwwwwwww"
+};
+
+/*
+Palette: sprite letter -> terminal color. color256 is used on terminals with 256 colors
+(like the codespace terminal), color8 is the fallback for basic 8 color terminals.
+Color pair number = WORLD_COLOR_FIRST + position in this table.
+*/
+typedef struct {
+    char letter;
+    short color256;
+    short color8;
+} PaletteEntry;
+
+static const PaletteEntry WORLD_PALETTE[] = {
+    { 'S', 117, COLOR_BLUE },    // sky
+    { 'G',  34, COLOR_GREEN },   // grass
+    { 'g',  28, COLOR_GREEN },   // darker grass
+    { 'D', 130, COLOR_YELLOW },  // dirt
+    { 'd',  94, COLOR_RED },     // darker dirt
+    { 'P',  16, COLOR_BLACK },   // inside of a pit
+    { 'r', 248, COLOR_WHITE },   // rock
+    { 'k', 241, COLOR_CYAN },    // rock shadow
+    { 's', 252, COLOR_WHITE },   // spike metal
+    { 'x', 160, COLOR_RED },     // spike tip
+    { 'b',  98, COLOR_MAGENTA }, // bird body
+    { 'o', 208, COLOR_YELLOW },  // bird beak
+    { 'y', 226, COLOR_YELLOW },  // star
+    { 'Y', 214, COLOR_RED },     // star center
+    { 'c', 250, COLOR_WHITE },   // castle stone
+    { 'C', 244, COLOR_CYAN },    // castle brick line
+    { 'n',  16, COLOR_BLACK },   // castle door / windows
+    { 'p', 255, COLOR_WHITE },   // flag pole
+    { 'f',  40, COLOR_GREEN },   // flag
+    { 'w', 231, COLOR_WHITE }    // cloud
+};
+#define PALETTE_SIZE ((int)(sizeof(WORLD_PALETTE) / sizeof(WORLD_PALETTE[0])))
+
 
 /* Returns a random integer in the inclusive range [low, high]. */
 static int random_between(int low, int high)
@@ -28,38 +151,56 @@ static int random_between(int low, int high)
     return low + rand() % (high - low + 1);
 }
 
-/* True if the row ranges [aTop, aBottom] and [bTop, bBottom] overlap. */
-static bool rows_overlap(int aTop, int aBottom, int bTop, int bBottom)
+/* True if the ranges [aLow, aHigh] and [bLow, bHigh] overlap (works for rows or columns). */
+static bool ranges_overlap(int aLow, int aHigh, int bLow, int bHigh)
 {
-    return aTop <= bBottom && bTop <= aBottom;
+    return aLow <= bHigh && bLow <= aHigh;
+}
+
+// returns the color pair number for a sprite letter, or 0 if the letter isn't in the palette
+static int pair_for_letter(char letter)
+{
+    for (int index = 0; index < PALETTE_SIZE; index++) {
+        if (WORLD_PALETTE[index].letter == letter) {
+            return WORLD_COLOR_FIRST + index;
+        }
+    }
+    return 0;
 }
 
 // Author: Joshua Torres. Time: 11:30pm
 void world_init_colors(void)
-// should create the color pairs world.c draws with. call once after start_color() in main.c. Does nothing on terminals without color. 
+// should create the color pairs world.c draws with. call once after start_color() in main.c. Does nothing on terminals without color.
 {
     if (!has_colors()) {
         return;
     }
-    if (WORLD_BACKGROUND == -1) {
-        use_default_colors();
+    use_default_colors();
+    bool hasManyColors = COLORS >= 256;
+
+    // each pixel is a space with a colored background, so foreground = background
+    for (int index = 0; index < PALETTE_SIZE; index++) {
+        short color = hasManyColors ? WORLD_PALETTE[index].color256 : WORLD_PALETTE[index].color8;
+        init_pair(WORLD_COLOR_FIRST + index, color, color);
     }
-    init_pair(WORLD_COLOR_GROUND, COLOR_GREEN, WORLD_BACKGROUND);
-    init_pair(WORLD_COLOR_DIRT, COLOR_YELLOW, WORLD_BACKGROUND);
-    init_pair(WORLD_COLOR_ROCK, COLOR_WHITE, WORLD_BACKGROUND);
-    init_pair(WORLD_COLOR_SPIKE, COLOR_RED, WORLD_BACKGROUND);
-    init_pair(WORLD_COLOR_BIRD, COLOR_MAGENTA, WORLD_BACKGROUND);
-    init_pair(WORLD_COLOR_STAR, COLOR_YELLOW, WORLD_BACKGROUND);
-    init_pair(WORLD_COLOR_CASTLE, COLOR_WHITE, WORLD_BACKGROUND);
-    init_pair(WORLD_COLOR_FLAG, COLOR_GREEN, WORLD_BACKGROUND);
+
+    // HUD text: dark text on the sky (or the normal terminal colors if the sky is off)
+    if (WORLD_DRAW_SKY) {
+        init_pair(WORLD_COLOR_HUD, hasManyColors ? 16 : COLOR_WHITE,
+                  hasManyColors ? 117 : COLOR_BLUE);
+    } else {
+        init_pair(WORLD_COLOR_HUD, -1, -1);
+    }
 }
 
 // author: joshua torres
 //This section will reset the world to the start-of-game state. No obstacles, no star, no castle, timers at zero.
 
-void world_init(World *world, int screenWidth, int groundRow, long castleDelayMs) {
+void world_init(World *world, int screenWidth, int groundRow, int playerHeight, int playerJumpHeight, long castleDelayMs) {
     world->screenWidth = screenWidth;
     world->groundRow = groundRow;
+    world->playerHeight = playerHeight;
+    world->playerJumpHeight = playerJumpHeight;
     world->distance = 0;
     world->elapsedMs = 0;
     world->castleDelayMs = castleDelayMs;
@@ -67,7 +208,7 @@ void world_init(World *world, int screenWidth, int groundRow, long castleDelayMs
     for (int index = 0; index < WORLD_MAX_OBSTACLES; index++) {
         world->obstacles[index].isActive = false;
     }
-    world->stepsUntilNextObstacle = 10;
+    world->stepsUntilNextObstacle = 40;
     world->obstaclesSmashed = 0;
 
     world->isStarVisible = false;
@@ -111,6 +252,13 @@ static Obstacle *find_free_obstacle(World *world) {
     return NULL;
 }
 
+// puts an obstacle with a sprite of widthPx x heightPx pixels on the ground (bottom row = row right above the grass)
+static void place_on_ground(World *world, Obstacle *obstacle, int widthPx, int heightPx) {
+    obstacle->width = widthPx * WORLD_PIXEL_WIDTH;
+    obstacle->bottomRow = world->groundRow - 1;
+    obstacle->topRow = obstacle->bottomRow - heightPx + 1;
+}
+
 // Obstacle generation, should create a random obstacle right past the right edge of the screen so it'll scroll into view
 static void spawn_obstacle(World *world) {
     Obstacle *obstacle = find_free_obstacle(world);
@@ -118,34 +266,44 @@ static void spawn_obstacle(World *world) {
         return;
     }
 
-    int standingRow = world->groundRow - 1; // the row right above the ground
+    int standingTop = world->groundRow - world->playerHeight; // top row of a player standing on the ground
     int roll = random_between(0, 99);
 
     obstacle->isActive = true;
     obstacle->x = world->screenWidth;
+    obstacle->variant = 0;
+
+    if (roll >= 80) {
+        // birds fly just above the head of a standing player, so you only get hit if you jump
+        int bottomRow = standingTop - random_between(2, 4);
+        int topRow = bottomRow - BIRD_H + 1;
+        if (topRow >= WORLD_TOP_LIMIT) {
+            obstacle->type = OBSTACLE_BIRD;
+            obstacle->width = BIRD_W * WORLD_PIXEL_WIDTH;
+            obstacle->bottomRow = bottomRow;
+            obstacle->topRow = topRow;
+            return;
+        }
+        roll = 0; // terminal too short for a bird above the player: make a rock instead
+    }
 
     if (roll < 35) {
         obstacle->type = OBSTACLE_ROCK;
-        obstacle->width = random_between(1, 2);
-        obstacle->bottomRow = standingRow;
-        obstacle->topRow = standingRow - random_between(0, 1); // 1-2 tall
+        obstacle->variant = random_between(0, 1);
+        if (obstacle->variant == 0) {
+            place_on_ground(world, obstacle, ROCK_SMALL_W, ROCK_SMALL_H);
+        } else {
+            place_on_ground(world, obstacle, ROCK_BIG_W, ROCK_BIG_H);
+        }
     } else if (roll < 60) {
         obstacle->type = OBSTACLE_SPIKE;
-        obstacle->width = random_between(1, 3);
-        obstacle->bottomRow = standingRow;
-        obstacle->topRow = standingRow;
-    } else if (roll < 80) {
+        place_on_ground(world, obstacle, SPIKE_W, SPIKE_H);
+    } else {
         obstacle->type = OBSTACLE_PIT;
-        obstacle->width = random_between (2, 4);
+        obstacle->width = random_between(5, 7) * WORLD_PIXEL_WIDTH; // 10-14 columns
         obstacle->bottomRow = world->groundRow;
         obstacle->topRow = world->groundRow;
-    } else {
-        // birds fly just above the head of a 2-row tall standing player
-        obstacle->type = OBSTACLE_BIRD;
-        obstacle->width = 2;
-        obstacle->bottomRow = standingRow - random_between(2, 3);
-        obstacle->topRow = obstacle->bottomRow;
-    } 
+    }
 }
 
 /*
@@ -159,13 +317,23 @@ static void maybe_spawn_star(World *world) {
     if (world->isStarVisible || world_has_star_power(world) || world->isCastleVisible) {
         return;
     }
-    
+
     if (random_between(1, WORLD_STAR_CHANCE) != 1) {
         return;
     }
+
+    // the star's bottom row is above the standing player's head, but low enough to reach with a jump
+    int standingTop = world->groundRow - world->playerHeight;
+    int highestReach = world->playerJumpHeight > 1 ? world->playerJumpHeight - 1 : 1;
+    int bottomRow = standingTop - random_between(1, highestReach);
+    int topRow = bottomRow - STAR_H + 1;
+    if (topRow < WORLD_TOP_LIMIT) {
+        topRow = WORLD_TOP_LIMIT;
+    }
+
     world->isStarVisible = true;
     world->starX = world->screenWidth;
-    world->starRow = world->groundRow - 1 - random_between (3, 5);
+    world->starRow = topRow;
 }
 
 /*
@@ -188,7 +356,7 @@ void world_scroll(World *world) {
 
     if (world->isStarVisible) {
         world->starX--;
-        if (world->starX < 0) {
+        if (world->starX + STAR_W * WORLD_PIXEL_WIDTH < 0) {
             world->isStarVisible = false;
         }
     }
@@ -196,19 +364,18 @@ void world_scroll(World *world) {
     if (world->isCastleVisible) {
         world->castleX--;
     }
-    
+
     //stop making obstacles once the castle is coming: so a clear path to the end
     if (!world->isCastleVisible) {
         world->stepsUntilNextObstacle--;
         if (world->stepsUntilNextObstacle <= 0) {
             spawn_obstacle(world);
-            world->stepsUntilNextObstacle = WORLD_MIN_GAP + random_between (0, WORLD_RANDOM_GAP);
+            world->stepsUntilNextObstacle = WORLD_MIN_GAP + random_between(0, WORLD_RANDOM_GAP);
         }
     }
     maybe_spawn_star(world);
 
     world->distance++;
-
 }
 
 /*
@@ -219,22 +386,25 @@ and should lose, the obstacle type is stored in *hitType, which may be NULL.
 With the star power, touched obstacles are smashed instead of losing, and pits he like flies straight over.
 */
 
-bool world_check_obstacle_hit(World *world, int playerX, int playerTopRow, int playerBottomRow, ObstacleType *hitType) {
+bool world_check_obstacle_hit(World *world, int playerLeft, int playerRight,
+                              int playerTop, int playerBottom, ObstacleType *hitType) {
+    int playerCenter = (playerLeft + playerRight) / 2;
+
     for (int index = 0; index < WORLD_MAX_OBSTACLES; index++) {
         Obstacle *obstacle = &world->obstacles[index];
         if (!obstacle->isActive) {
             continue;
         }
-        if (playerX < obstacle->x || playerX > obstacle->x + obstacle->width - 1) {
-            continue;
-        }
+        int obstacleRight = obstacle->x + obstacle->width - 1;
 
         bool isTouching;
         if (obstacle->type == OBSTACLE_PIT) {
-            // only a player standing on the ground falls in
-            isTouching = playerBottomRow >= world->groundRow - 1;
+            // only a player standing on the ground falls in, once the middle of their body is over the hole
+            isTouching = playerBottom >= world->groundRow - 1 &&
+                         playerCenter >= obstacle->x && playerCenter <= obstacleRight;
         } else {
-            isTouching = rows_overlap(playerTopRow, playerBottomRow, obstacle->topRow, obstacle->bottomRow);
+            isTouching = ranges_overlap(playerLeft, playerRight, obstacle->x, obstacleRight) &&
+                         ranges_overlap(playerTop, playerBottom, obstacle->topRow, obstacle->bottomRow);
         }
         if (!isTouching) {
             continue;
@@ -261,12 +431,16 @@ author: joshua torres
 star collection: if the player touches the star, remove it and start the power-up timer. Returns true on the step the star is collected.
 */
 
-bool world_collect_star(World *world, int playerX, int playerTopRow, int playerBottomRow) {
-    if (!world->isStarVisible || world->starX != playerX) {
+bool world_collect_star(World *world, int playerLeft, int playerRight,
+                        int playerTop, int playerBottom) {
+    if (!world->isStarVisible) {
         return false;
     }
 
-    if (!rows_overlap(playerTopRow, playerBottomRow, world->starRow, world->starRow)) {
+    int starRight = world->starX + STAR_W * WORLD_PIXEL_WIDTH - 1;
+    int starBottom = world->starRow + STAR_H - 1;
+    if (!ranges_overlap(playerLeft, playerRight, world->starX, starRight) ||
+        !ranges_overlap(playerTop, playerBottom, world->starRow, starBottom)) {
         return false;
     }
     world->isStarVisible = false;
@@ -275,14 +449,16 @@ bool world_collect_star(World *world, int playerX, int playerTopRow, int playerB
     return true;
 }
 
-// next portion, true while the star powerup timeer is still running
+// next portion, true while the star powerup timer is still running
 bool world_has_star_power(const World *world) {
     return world->starPowerRemainingMs > 0;
 }
 
-//next portion is true once the castle door has reached the player's column. so Win! pretty much
-bool world_reached_castle(const World *world, int playerX) {
-    return world->isCastleVisible && world->castleX + CASTLE_DOOR_OFFSET <= playerX;
+//next portion is true once the middle of the player has reached the castle door. so Win! pretty much
+bool world_reached_castle(const World *world, int playerLeft, int playerRight) {
+    int playerCenter = (playerLeft + playerRight) / 2;
+    int doorColumn = world->castleX + CASTLE_DOOR_OFFSET * WORLD_PIXEL_WIDTH;
+    return world->isCastleVisible && doorColumn <= playerCenter;
 }
 
 // last portion in this section is the text for the game over screen describing what cause the player to die lol
@@ -303,11 +479,32 @@ author: yours truly the big Joshua Torres, im losing it help me
 should draw one character only if it is inside the worlds columns, so objects can slide in and out of the screens edges
 */
 
-static void draw_cell(const World *world, int row, int column, chtype character) {
-    if (column < 0 || column >= world->screenWidth || row < 0) {
+static void draw_pixel(const World *world, int row, int column, char letter) {
+    if (row < 0 || row >= LINES) {
         return;
     }
-    mvaddch(row, column, character);
+    chtype block = ' ' | COLOR_PAIR(pair_for_letter(letter));
+    for (int offset = 0; offset < WORLD_PIXEL_WIDTH; offset++) {
+        int screenColumn = column + offset;
+        if (screenColumn >= 0 && screenColumn < world->screenWidth) {
+            mvaddch(row, screenColumn, block);
+        }
+    }
+}
+
+// Author: Joshua Torres
+// draws a whole sprite with its top-left corner at (topRow, leftColumn). '.' pixels are skipped (transparent)
+static void draw_sprite(const World *world, const char *const sprite[], int heightPx, int widthPx,
+                        int topRow, int leftColumn) {
+    for (int spriteRow = 0; spriteRow < heightPx; spriteRow++) {
+        for (int spriteColumn = 0; spriteColumn < widthPx; spriteColumn++) {
+            char letter = sprite[spriteRow][spriteColumn];
+            if (letter == '.') {
+                continue;
+            }
+            draw_pixel(world, topRow + spriteRow, leftColumn + spriteColumn * WORLD_PIXEL_WIDTH, letter);
+        }
+    }
 }
 
 // this part will be true if a pit covers the given column, so used to leave holes in the ground woohoo
@@ -322,23 +519,54 @@ static bool column_is_pit(const World *world, int column) {
     return false;
 }
 
+// Author: Joshua Torres
+// paints the blue sky behind everything above the ground (only if WORLD_DRAW_SKY is 1)
+static void draw_sky(const World *world) {
+    if (!WORLD_DRAW_SKY) {
+        return;
+    }
+    chtype skyBlock = ' ' | COLOR_PAIR(pair_for_letter('S'));
+    for (int row = 0; row < world->groundRow && row < LINES; row++) {
+        mvhline(row, 0, skyBlock, world->screenWidth);
+    }
+}
+
+// Author: Joshua Torres
+// clouds drift by at 1/3 of the world speed so the background looks further away
+static void draw_clouds(const World *world) {
+    int spacing = 70;
+    int offset = (int)((world->distance / 3) % spacing);
+    int lowestCloudRow = world->groundRow - world->playerHeight - world->playerJumpHeight - CLOUD_H;
+
+    for (int cloudIndex = 0; cloudIndex * spacing - offset < world->screenWidth + spacing; cloudIndex++) {
+        long worldIndex = cloudIndex + world->distance / 3 / spacing;
+        int topRow = 3 + (int)(worldIndex % 3) * 2;
+        if (topRow > lowestCloudRow) {
+            continue;
+        }
+        draw_sprite(world, CLOUD_SPRITE, CLOUD_H, CLOUD_W, topRow, cloudIndex * spacing - offset);
+    }
+}
+
 /*
-this area is to draw the ground line and the dirt under it, with holes for pits, the dirt pattern moves with the world is visible
-*/ 
+this area is to draw the ground: a grass row, and dirt under it, with holes for pits. the grass and dirt pattern moves with the world so the scrolling is visible
+*/
 
 static void draw_ground(const World *world) {
     for (int column = 0; column < world->screenWidth; column++) {
         bool isPit = column_is_pit(world, column);
-        long worldColumn = column + world->distance;
+        long worldPixel = (column + world->distance) / WORLD_PIXEL_WIDTH;
 
-        attron(COLOR_PAIR(WORLD_COLOR_GROUND) | A_BOLD);
-        draw_cell(world, world->groundRow, column, isPit ? ' ' : '=');
-        attroff(COLOR_PAIR(WORLD_COLOR_GROUND) | A_BOLD);
-
-        attron(COLOR_PAIR(WORLD_COLOR_DIRT));
-        for (int row = world->groundRow + 1; row < LINES; row++) {
-            chtype dirt = ((worldColumn + row) % 4 == 0) ? '.' : ' ';
-            draw_cell(world, row, column, isPit ? ' ' : dirt);
+        for (int row = world->groundRow; row < LINES; row++) {
+            char letter;
+            if (isPit) {
+                letter = 'P';
+            } else if (row == world->groundRow) {
+                letter = (worldPixel % 4 == 0) ? 'g' : 'G';
+            } else {
+                letter = ((worldPixel + row) % 3 == 0) ? 'd' : 'D';
+            }
+            mvaddch(row, column, ' ' | COLOR_PAIR(pair_for_letter(letter)));
         }
     }
 }
@@ -346,77 +574,64 @@ static void draw_ground(const World *world) {
 // this is what draws every obstacle except the pits, im in the pits
 
 static void draw_obstacles(const World *world) {
-    
-    bool wingsUp = (world->distance / 4) % 2 == 0;  // bird flapping animation
 
-    for (int index =0; index < WORLD_MAX_OBSTACLES; index++) {
+    bool wingsUp = (world->distance / 6) % 2 == 0;  // bird flapping animation
+
+    for (int index = 0; index < WORLD_MAX_OBSTACLES; index++) {
         const Obstacle *obstacle = &world->obstacles[index];
-        if (!obstacle->isActive || obstacle->type == OBSTACLE_PIT) {
+        if (!obstacle->isActive) {
             continue;
         }
 
-        int colorPair = WORLD_COLOR_ROCK;
-        if (obstacle->type == OBSTACLE_SPIKE) {
-            colorPair = WORLD_COLOR_SPIKE;
-        } else if (obstacle->type == OBSTACLE_BIRD) {
-            colorPair = WORLD_COLOR_BIRD;
-        }
-
-        attron(COLOR_PAIR(colorPair) | A_BOLD);
-        for (int row = obstacle->topRow; row <= obstacle->bottomRow; row++) {
-            for (int offset = 0; offset < obstacle->width; offset++) {
-                chtype character = '#';
-                if (obstacle->type == OBSTACLE_SPIKE) {
-                    character = '^';
-                } else if (obstacle->type == OBSTACLE_BIRD) {
-                    character = (offset == 0) ? '<' : (wingsUp ? 'v' : '^');
+        switch (obstacle->type) {
+            case OBSTACLE_ROCK:
+                if (obstacle->variant == 0) {
+                    draw_sprite(world, ROCK_SMALL_SPRITE, ROCK_SMALL_H, ROCK_SMALL_W, obstacle->topRow, obstacle->x);
+                } else {
+                    draw_sprite(world, ROCK_BIG_SPRITE, ROCK_BIG_H, ROCK_BIG_W, obstacle->topRow, obstacle->x);
                 }
-                draw_cell(world, row, obstacle->x + offset, character);
-            }
+                break;
+            case OBSTACLE_SPIKE:
+                draw_sprite(world, SPIKE_SPRITE, SPIKE_H, SPIKE_W, obstacle->topRow, obstacle->x);
+                break;
+            case OBSTACLE_BIRD:
+                draw_sprite(world, wingsUp ? BIRD_WINGS_UP : BIRD_WINGS_DOWN, BIRD_H, BIRD_W,
+                            obstacle->topRow, obstacle->x);
+                break;
+            case OBSTACLE_PIT:
+                break; // pits are drawn as holes by draw_ground
         }
-        attroff(COLOR_PAIR(colorPair) | A_BOLD);
     }
 }
 
-// i think i'm almost done, i just have to do the star power up drawing, the castle postioning and drawing, and like the whole environment
-
-//this'll be the star area
+//this'll be the star area. it twinkles by switching between two frames every 200 ms
 
 static void draw_star(const World *world) {
     if (!world->isStarVisible) {
         return;
     }
-    attron(COLOR_PAIR(WORLD_COLOR_STAR) | A_BOLD);
-    draw_cell(world, world->starRow, world->starX, '*');
-    attroff(COLOR_PAIR(WORLD_COLOR_STAR) | A_BOLD);
+    bool isBlinkFrame = (world->elapsedMs / 200) % 2 == 0;
+    draw_sprite(world, isBlinkFrame ? STAR_SPRITE_BLINK : STAR_SPRITE, STAR_H, STAR_W,
+                world->starRow, world->starX);
 }
 
-//and then this is the castle positioning plus the actual drawing itself
+//and then this is the castle positioning plus the actual drawing itself, bottom row sits on the grass
 
 static void draw_castle(const World *world) {
     if (!world->isCastleVisible) {
         return;
     }
-    for (int spriteRow = 0; spriteRow < CASTLE_HEIGHT; spriteRow++) {
-        int row = world->groundRow - CASTLE_HEIGHT + spriteRow;
-        for (int spriteColumn = 0; spriteColumn < CASTLE_WIDTH; spriteColumn++) {
-            char character = CASTLE_SPRITE[spriteRow][spriteColumn];
-            if (character == ' ') {
-                continue;
-            }
-            int colorPair = (character == '>') ? WORLD_COLOR_FLAG : WORLD_COLOR_CASTLE;
-            attron(COLOR_PAIR(colorPair) | A_BOLD);
-            draw_cell(world, row, world->castleX + spriteColumn, (chtype)character);
-            attroff(COLOR_PAIR(colorPair) | A_BOLD);
-        }
-    }
+    int topRow = world->groundRow - CASTLE_HEIGHT;
+    draw_sprite(world, CASTLE_SPRITE, CASTLE_HEIGHT, CASTLE_WIDTH, topRow, world->castleX);
 }
 
-// AND WE DRAWING THE WHOLE ENVIRONEMTN NOW WOOO!!! calls after erase() and before drawing the player and HUD, then refresh() in main.c
+// AND WE DRAWING THE WHOLE ENVIRONMENT NOW WOOO!!! calls after erase() and before drawing the player and HUD, then refresh() in main.c
 
 void world_draw(const World *world) {
-    draw_ground(world);
+    draw_sky(world);
+    draw_clouds(world);
     draw_castle(world);
+    draw_ground(world);
     draw_obstacles(world);
     draw_star(world);
 }
