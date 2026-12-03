@@ -33,7 +33,7 @@ int main() {
     world_init_colors();
 
     // Initialize the world (Mario is 16 rows tall and rises 10 rows during a jump)
-    world_init(&world, COLS, LINES - 1, MARIO_HEIGHT, 10, WORLD_CASTLE_DELAY_MS);
+    world_init(&world, COLS, LINES - 1, MARIO_HEIGHT, 10, WORLD_CASTLE_DISTANCE);
 
     // Start scrolling when Mario's left edge reaches this column.
     int scrollAt = COLS / 3;
@@ -45,6 +45,9 @@ int main() {
     int input;
 
     int jumpTimer = 0;
+
+    //author: both
+    const char *endMessage = NULL;
 
     // Main game loop
     while(running){
@@ -102,6 +105,9 @@ int main() {
         // Update world timer once per frame
         world_update_timers(&world, 30);
 
+        // spawn and move birds and stars on their own
+        world_update_objects(&world, 30);
+
         // Update Mario's jumping every 4 game loops
         jumpTimer++;
 
@@ -110,14 +116,59 @@ int main() {
             jumpTimer = 0;
         }
 
+        // Author: both
+        // Collision detection: Mario's box (3 columns smaller on each side so near misses feel fair)
+        int left = mario.x + 3;
+        int right = mario.x + MARIO_WIDTH * WORLD_PIXEL_WIDTH - 1 - 3;
+        int top = mario.y;
+        int bottom = mario.y + MARIO_HEIGHT - 1;
+
+        // Grab the star if Mario touches it (starts star power)
+        world_collect_star(&world, left, right, top, bottom);
+
+        // Lose on an obstacle, win at the castle door
+        ObstacleType hitType;
+        if (world_check_obstacle_hit(&world, left, right, top, bottom, &hitType)) {
+            endMessage = world_obstacle_message(hitType);
+            running = 0;
+        } else if (world_reached_castle(&world, left, right)) {
+            endMessage = "You reached the castle! YOU WIN!";
+            running = 0;
+        }
+
         // Clear and redraw screen
         erase();
         world_draw(&world);
         draw_player(mario);
+
+    // Author: both
+    // HUD: star count, and a countdown while star power is active
+        attron(COLOR_PAIR(WORLD_COLOR_HUD) | A_BOLD);
+        mvprintw(0, 1, "Stars: %d", world.starsCollected);
+        if (world_has_star_power(&world)) {
+            mvprintw(0, 15, "*** STAR POWER %.1fs ***", world.starPowerRemainingMs / 1000.0);
+        }
+        mvprintw(1, 1, "A/D: move   SPACE/UP: jump   Q: quit");
+        attroff(COLOR_PAIR(WORLD_COLOR_HUD) | A_BOLD);
+
         refresh();
 
         // Control how frequently the game loop runs
         napms(30);
+    }
+
+    // Author: both
+    // Show the win / lose message and wait for a key before closing
+    if (endMessage != NULL) {
+        nodelay(stdscr, FALSE);
+        attron(A_REVERSE | A_BOLD);
+        mvprintw(LINES / 3, COLS / 2 - 20, "  %-36s  ", endMessage);
+        mvprintw(LINES / 3 + 1, COLS / 2 - 20, "  %-36s  ", "Press any key to exit");
+        attroff(A_REVERSE | A_BOLD);
+        refresh();
+        napms(500);   // so a held key doesn't skip the message
+        flushinp();
+        getch();
     }
 
     // Restore the terminal
