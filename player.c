@@ -22,6 +22,26 @@ static const char *mario_sprite[] = {
     "HHHH....HHHH"
 };
 
+// Same concept but Mario is in a jumping stance
+static const char *mario_jump_sprite[] = {
+    "...RRRRR..WW",
+    "..RRRRRRRRRW",
+    "..HHHSSKS.RR",
+    ".HSHSSSKSSSR",
+    ".HSHHSSSHSSS",
+    ".HHSSSSHHHHR",
+    "...SSSSSSSRR",
+    "..RRBRRR.RRR",
+    ".RRRBRRBRRR.",
+    "RRRRBBBBRR..",
+    "WWRBYBBYB...",
+    "WWWBBBBBB...",
+    "WWBBBBBBBB..",
+    "..BBB..BBB..",
+    ".HHH....HHH.",
+    "HHHH....HHHH"
+};
+
 // Author: Daniel Bifield
 // Initialize Mario's colors by creating custom colors
 // and assigning color pairs for the sprite
@@ -47,10 +67,13 @@ void init_player_colors(void){
 }
 
 // Author: Daniel Bifield
-// Initialize Mario's starting position
+// Initialize Mario's starting position and jumping variables
 void init_player(Player *player, int x, int y){
     player->x = x;
     player->y = y;
+    player->groundY = y;
+    player->velocityY = 0;
+    player->isJumping = false;
 }
 
 // Author: Daniel Bifield
@@ -71,13 +94,46 @@ void move_player(Player *player, int direction){
 }
 
 // Author: Daniel Bifield
+// Make Mario jump only if he's currently on the ground 
+void player_jump(Player *player){
+    if(!player->isJumping){
+        player->velocityY = -5;
+        player->isJumping = true;
+    }
+}
+
+// Author: Daniel Bifield
+// Update Mario's vertical position and apply the gravity
+void update_player(Player *player){
+    if(player->isJumping){
+        // Apply gravity
+        player->velocityY++;
+
+        // Update Mario's vertical pos
+        player->y += player->velocityY;
+
+        // Check if Mario has landed
+        if(player->y >= player->groundY){
+            player->y = player->groundY;
+            player->velocityY = 0;
+            player->isJumping = false;
+        }
+    }
+}
+
+// Author: Daniel Bifield
 // Draw Mario on the screen using the pixel art sprite
 // Each pixel is drawn twice horizontally to make it wider
 void draw_player(Player player){
     for (int row = 0; row < MARIO_HEIGHT; row++){
         for(int col = 0; col < MARIO_WIDTH; col++){
 
-            char pixel = mario_sprite[row][col];
+            char pixel;
+            if (player.isJumping) {
+                pixel = mario_jump_sprite[row][col];
+            } else {
+                pixel = mario_sprite[row][col];
+            }
             int color;
 
             // Skip transparent pixels
