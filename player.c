@@ -54,6 +54,23 @@ void init_player(Player *player, int x, int y){
 }
 
 // Author: Daniel Bifield
+// Move Mario horizontally depending on user input
+// -> also prevents Mario from walking off the screen
+void move_player(Player *player, int direction){
+    player->x += direction;
+
+    // Stop Mario from going off screen to the left
+    if(player->x < 0){
+        player->x = 0;
+    }
+
+    // Stop Mario from going off screen to the right
+    if(player->x > COLS - (MARIO_WIDTH * 2)){
+        player->x = COLS - (MARIO_WIDTH * 2);
+    }
+}
+
+// Author: Daniel Bifield
 // Draw Mario on the screen using the pixel art sprite
 // Each pixel is drawn twice horizontally to make it wider
 void draw_player(Player player){

@@ -22,4 +22,7 @@ void draw_player(Player player);
 // Initialize Mario's colors
 void init_player_colors(void);
 
+// Move Mario horizontally across the screen
+void move_player(Player *player, int direction);
+
 #endif
