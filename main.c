@@ -6,6 +6,7 @@ int main() {
 
     // Initialize ncurses
     initscr();
+    init_player_colors();
     noecho();
     curs_set(0);
 
@@ -13,7 +14,7 @@ int main() {
     Player mario;
 
     // Set Mario's starting position
-    init_player(&mario, COLS / 4, LINES - 2);
+    init_player(&mario, COLS / 4, LINES - MARIO_HEIGHT - 1);
 
     // Draw Mario
     clear();
