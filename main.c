@@ -1,5 +1,6 @@
 #include <ncurses.h>
 #include "player.h"
+#include "world.h"
 
 // Author: Daniel Bifield
 int main() {
@@ -26,6 +27,12 @@ int main() {
 
     // Set Mario's starting position
     init_player(&mario, COLS / 4, LINES - MARIO_HEIGHT - 1);
+
+    // Create World
+    World world;
+
+    // Initialize the world
+    world_init(&world, COLS, LINES - 1, WORLD_CASTLE_DELAY_MS);
 
     int running = 1;
     int input;
@@ -62,6 +69,8 @@ int main() {
 
         // Clear and redraw screen
         erase();
+
+        world_draw(&world);
         draw_player(mario);
         refresh();
 
