@@ -84,4 +84,23 @@ typedef struct {
     int castleX; // leftmost column of the castle sprite
 } World;
 
+//setup
+void world_init_colors(void);
+void world_init(World *world, int screenWidth, int groundRow, long castleDelayMs);
+
+//updating (call from the game loop)
+void world_update_timers(World *world, long deltaMs);
+void world_scroll(World *world);
+
+//questions player.c / main.c can ask 
+bool world_check_obstacle_hit(World *world, int playerX, int playerTopRow, int playerBottomRow, ObstacleType *hitType);
+bool world_collect_star(World *world, int playerX, int playerTopRow, int playerBottomRow);
+bool world_has_star_power(const World *world);
+bool world_reached_castle(const World *world, int playerX);
+const char *world_obstacle_message(ObstacleType type);
+
+// drawing
+void world_draw(const World *world);
+
+
 #endif //WORLD_H
